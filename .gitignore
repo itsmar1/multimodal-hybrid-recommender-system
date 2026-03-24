@@ -1,0 +1,34 @@
+# Virtual environments
+venv/
+env/
+.venv/
+
+# IDE
+.idea/
+
+# Environment variables
+.env
+
+# Trained models
+models/saved/
+
+# Data (large files)
+data/
+*.zip
+
+# Experiment runs
+runs/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# OS
+.DS_Store
+Thumbs.db
