@@ -13,7 +13,11 @@ env/
 models/saved/
 
 # Data (large files)
-data/
+data/*
+services/data/ml-100k/
+
+!data/data_loader.py
+!data/feature_store.py
 *.zip
 
 # Experiment runs
