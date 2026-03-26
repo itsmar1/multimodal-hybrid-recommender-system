@@ -1,12 +1,17 @@
 import urllib.request
 import zipfile
-# from pathlib import Path
 
+import torch
+from torch.utils.data import Dataset
+import numpy as np
 import pandas as pd
+import scipy.sparse as sp
 
-# import sys
-# sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+
+
 from config import DATA_DIR, MOVIELENS_URL, MOVIELENS_ZIP, MOVIELENS_DIR
+from config import TRAIN_PATH, VAL_PATH, TEST_PATH
+from config import VAL_RATIO, TEST_RATIO
 
 def download_movielens(force: bool = False) -> None:
     """Download and unzip MovieLens 100K if not already present."""
@@ -99,4 +104,122 @@ def load_users() -> pd.DataFrame:
 
     df = pd.read_csv(path, sep="|", names=["user_id", "age", "gender", "occupation", "zip_code"])
     return df
+
+
+# Train / Val / Test Split
+def temporal_split(ratings: pd.DataFrame, val_ratio: float = VAL_RATIO, test_ratio: float = TEST_RATIO):
+    """
+    Split ratings by timestamp (temporal split).
+
+    Strategy:
+        - Sort all interactions by timestamp
+        - Last (test_ratio) fraction → test
+        - Next (val_ratio) fraction  → validation
+        - Remainder               → train
+    """
+
+    df = ratings.sort_values("timestamp").reset_index(drop=True)
+    n = len(df)
+
+    n_test = int(n * test_ratio)
+    n_val = int(n * val_ratio)
+    n_train = n - n_val - n_test
+
+    train = df.iloc[:n_train].copy()
+    val = df.iloc[n_train : n_train + n_val].copy()
+    test = df.iloc[n_train + n_val:].copy()
+
+    print(
+        f"[data_loader] Split → train={len(train):,} | "
+        f"val={len(val):,} | test={len(test):,}"
+    )
+    return train, val, test
+
+
+def save_splits(train: pd.DataFrame, val: pd.DataFrame, test: pd.DataFrame) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    train.to_csv(TRAIN_PATH, index=False)
+    val.to_csv(VAL_PATH,   index=False)
+    test.to_csv(TEST_PATH,  index=False)
+    print(f"[data_loader] Splits saved to {DATA_DIR}")
+
+
+def load_splits():
+    """Load pre-saved CSV splits."""
+    return (
+        pd.read_csv(TRAIN_PATH),
+        pd.read_csv(VAL_PATH),
+        pd.read_csv(TEST_PATH),
+    )
+
+
+
+# Sparse Rating Matrix
+def build_rating_matrix(df: pd.DataFrame, n_users: int, n_items: int):
+    """
+    Build a sparse (user × item) rating matrix from a ratings DataFrame.
+    Useful for ALS and evaluation.
+    """
+    rows = df["user_idx"].values
+    cols = df["movie_idx"].values
+    data = df["rating"].values.astype(np.float32)
+    return sp.csr_matrix((data, (rows, cols)), shape=(n_users, n_items))
+
+
+# PyTorch Dataset
+class RatingsDataset(Dataset):
+    """
+    Simple map-style Dataset for (user_idx, movie_idx, rating) triples.
+    Used by the SGD-based Matrix Factorization trainer.
+    """
+
+    def __init__(self, df: pd.DataFrame):
+        self.users   = torch.tensor(df["user_idx"].values, dtype=torch.long)
+        self.movies  = torch.tensor(df["movie_idx"].values, dtype=torch.long)
+        self.ratings = torch.tensor(df["rating"].values,   dtype=torch.float32)
+
+    def __len__(self) -> int:
+        return len(self.ratings)
+
+    def __getitem__(self, idx):
+        return self.users[idx], self.movies[idx], self.ratings[idx]
+
+
+# Convenience: full pipeline
+def prepare_data(force_download: bool = False):
+    """
+    One-call helper used by training scripts and notebooks.
+
+    Returns:
+        dict with keys: train, val, test, movies, users,
+                        n_users, n_items, user_enc, movie_enc,
+                        train_matrix, val_matrix, test_matrix
+    """
+    download_movielens(force=force_download)
+    ratings, user_enc, movie_enc = load_ratings()
+    movies = load_movies()
+    users  = load_users()
+
+    train, val, test = temporal_split(ratings)
+    save_splits(train, val, test)
+
+    n_users = ratings["user_idx"].nunique()
+    n_items = ratings["movie_idx"].nunique()
+
+    return dict(
+        train        = train,
+        val          = val,
+        test         = test,
+        movies       = movies,
+        users        = users,
+        n_users      = n_users,
+        n_items      = n_items,
+        user_enc     = user_enc,
+        movie_enc    = movie_enc,
+        train_matrix = build_rating_matrix(train, n_users, n_items),
+        val_matrix   = build_rating_matrix(val,   n_users, n_items),
+        test_matrix  = build_rating_matrix(test,  n_users, n_items),
+    )
+
+
 
