@@ -19,6 +19,7 @@ services/data/ml-100k/
 !data/data_loader.py
 !data/feature_store.py
 *.zip
+*.csv
 
 # Experiment runs
 runs/

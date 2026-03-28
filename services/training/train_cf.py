@@ -1,3 +1,4 @@
+import argparse
 
 import numpy as np
 import torch
@@ -6,7 +7,7 @@ from torch.utils.data import DataLoader
 import logging
 import time
 
-from config import CF, MODELS_DIR
+from config import CF, MODELS_DIR, RANDOM_SEED
 from models.cf.matrix_factorization import SGDMatrixFactorization, ALSMatrixFactorization
 from services.data.data_loader import prepare_data, RatingsDataset
 
@@ -54,6 +55,16 @@ def evaluate_sgd(
     return {"rmse": rmse(preds, targets), "mae": mae(preds, targets)}
 
 
+def evaluate_als(model: ALSMatrixFactorization, df) -> dict:
+    """Evaluate ALS model on a ratings DataFrame. Returns RMSE and MAE."""
+    u = df["user_idx"].values
+    i = df["movie_idx"].values
+    r = df["rating"].values.astype(np.float32)
+    preds = model.predict_batch(u, i)
+    return {"rmse": rmse(preds, r), "mae": mae(preds, r)}
+
+
+
 # SGD Trainer
 def train_sgd(data: dict):
     """Full SGD training loop with per-epoch val evaluation."""
@@ -67,7 +78,7 @@ def train_sgd(data: dict):
     model = SGDMatrixFactorization(
         n_users = data["n_users"],
         n_items = data["n_items"],
-        n_factors = data["n_factors"],
+        n_factors = CF["n_factors"],
         global_mean = global_mean,
         init_std = CF["init_std"]
     ).to(device)
@@ -147,4 +158,96 @@ def train_sgd(data: dict):
     model.save(save_path)
 
     return model
+
+
+
+# ALS Trainer
+def train_als(data: dict) -> ALSMatrixFactorization:
+    """ALS training loop."""
+
+    model = ALSMatrixFactorization(
+        n_users   = data["n_users"],
+        n_items   = data["n_items"],
+        n_factors = CF["n_factors"],
+        reg       = CF["als_reg"],
+        n_iters   = CF["als_iterations"],
+        init_std  = CF["init_std"],
+        seed      = RANDOM_SEED,
+    )
+
+    logger.info(
+        f"[ALS] Training | factors={CF['n_factors']} | λ={CF['als_reg']} | "
+        f"iters={CF['als_iterations']}"
+    )
+
+    model.fit(
+        train_matrix = data["train_matrix"],
+        val_matrix   = data["val_matrix"],
+        verbose      = True,
+    )
+
+    val_metrics = evaluate_als(model, data["val"])
+    logger.info(f"[ALS] Final val_rmse={val_metrics['rmse']:.4f} | val_mae={val_metrics['mae']:.4f}")
+
+    save_path = MODELS_DIR / f"als_mf_f{CF['n_factors']}_rmse{val_metrics['rmse']:.4f}.npz"
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    model.save(save_path)
+
+
+
+    return model
+
+
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train Collaborative Filtering models")
+    parser.add_argument(
+        "--solver",
+        choices=["sgd", "als", "both"],
+        default="both",
+        help="Which solver to train (default: both)",
+    )
+    args = parser.parse_args()
+
+    logger.info("=" * 60)
+    logger.info("  Collaborative Filtering Training")
+    logger.info("=" * 60)
+
+    # Load / download data
+    data = prepare_data()
+
+    results = {}
+
+    if args.solver in ("sgd", "both"):
+        logger.info("\n── SGD Matrix Factorization ──────────────────────────────")
+        sgd_model = train_sgd(data)
+        sgd_metrics = evaluate_sgd(
+            sgd_model,
+            data["test"],
+            torch.device("cuda" if torch.cuda.is_available() else "cpu"),
+        )
+        results["sgd"] = sgd_metrics
+        logger.info(f"[SGD] TEST → rmse={sgd_metrics['rmse']:.4f} | mae={sgd_metrics['mae']:.4f}")
+
+    if args.solver in ("als", "both"):
+        logger.info("\n── ALS Matrix Factorization ──────────────────────────────")
+        als_model   = train_als(data)
+        als_metrics = evaluate_als(als_model, data["test"])
+        results["als"] = als_metrics
+        logger.info(f"[ALS] TEST → rmse={als_metrics['rmse']:.4f} | mae={als_metrics['mae']:.4f}")
+
+    if args.solver == "both":
+        winner = "SGD" if results["sgd"]["rmse"] < results["als"]["rmse"] else "ALS"
+        logger.info("\n" + "=" * 60)
+        logger.info(f"  Winner: {winner}")
+        logger.info(f"  SGD  test_rmse={results['sgd']['rmse']:.4f}")
+        logger.info(f"  ALS  test_rmse={results['als']['rmse']:.4f}")
+        logger.info("=" * 60)
+
+
+
+if __name__ == "__main__":
+    main()
+
 
