@@ -21,3 +21,26 @@ RATING_SCALE = (1.0, 5.0)   # min / max possible rating
 VAL_RATIO = 0.10
 TEST_RATIO = 0.10
 RANDOM_SEED = 42
+
+
+# Collaborative Filtering (Matrix Factorization)
+CF = dict(
+    # Latent factor dimensionality — shared by both SGD and ALS solvers
+    n_factors = 50,
+
+    # SGD solver
+    sgd_lr           = 0.005,      # learning rate
+    sgd_reg          = 0.02,       # L2 regularisation λ
+    sgd_epochs       = 20,
+    sgd_batch_size   = 1024,
+
+    # ALS solver
+    als_reg          = 0.1,        # L2 regularisation λ  (higher → stronger)
+    als_iterations   = 20,         # alternating least-squares sweeps
+
+    # Shared
+    init_std         = 0.01,       # std-dev for random initialisation
+    clip_ratings     = True,       # clamp predictions to [1, 5]
+)
+
+
