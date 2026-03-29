@@ -1,4 +1,11 @@
 from pathlib import Path
+import os
+from dotenv import load_dotenv
+
+# Load the .env file
+load_dotenv()
+
+TMDB_API_KEY = os.getenv("TMDB_API_KEY")
 
 
 
@@ -69,6 +76,15 @@ CBF = dict(
 
     # Negative sampling
     n_negatives=4,  # in-batch negatives per positive
+)
+
+
+# TMDB / Poster Images
+TMDB = dict(
+    api_key = TMDB_API_KEY,
+    image_base_url = "https://image.tmdb.org/t/p/w500",
+    poster_dir = DATA_DIR / "posters",
+    image_size = (224, 224),    # resize target before CLIP
 )
 
 
