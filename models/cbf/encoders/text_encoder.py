@@ -37,7 +37,7 @@ class CLIPTextEncoder(nn.Module):
         if device == "auto":
             self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         else:
-            self.device = device
+            self.device = torch.device(device)
 
         # Load CLIP via HuggingFace transformers
         logger.info(f"[TextEncoder] Loading CLIP text model: {model_name}")
