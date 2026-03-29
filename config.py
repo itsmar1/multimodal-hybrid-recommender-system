@@ -44,3 +44,31 @@ CF = dict(
 )
 
 
+# Content-Based Filtering (Two-Tower + CLIP)
+CBF = dict(
+    # CLIP backbone
+    clip_model="openai/clip-vit-base-patch32",
+    clip_embed_dim=512,  # CLIP output dimensionality
+
+    # User tower MLP
+    user_embed_dim=64,  # learned user-ID embedding size
+    user_hidden_dims=[256, 128],  # MLP hidden layers
+
+    # Movie tower MLP (receives fused CLIP text + image embeddings)
+    movie_hidden_dims=[256, 128],
+
+    # Shared projection head (output of both towers)
+    output_dim=64,
+
+    # Training
+    lr=1e-3,
+    weight_decay=1e-4,
+    epochs=30,
+    batch_size=256,
+    temperature=0.07,  # InfoNCE / contrastive temperature
+
+    # Negative sampling
+    n_negatives=4,  # in-batch negatives per positive
+)
+
+
