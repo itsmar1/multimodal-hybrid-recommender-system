@@ -23,6 +23,9 @@ TRAIN_PATH = DATA_DIR / "train.csv"
 VAL_PATH = DATA_DIR / "val.csv"
 TEST_PATH = DATA_DIR / "test.csv"
 
+# Cached features
+FEATURES_DIR = DATA_DIR / "features"
+
 # Data
 RATING_SCALE = (1.0, 5.0)   # min / max possible rating
 VAL_RATIO = 0.10
