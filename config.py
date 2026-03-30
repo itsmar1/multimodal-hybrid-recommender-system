@@ -91,3 +91,10 @@ TMDB = dict(
 )
 
 
+# Evaluation
+EVAL = dict(
+    k_values         = [5, 10, 20],   # Precision@K, Recall@K, NDCG@K, MAP@K
+    primary_metric   = "ndcg@10",
+)
+
+
