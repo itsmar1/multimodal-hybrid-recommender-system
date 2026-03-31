@@ -81,6 +81,19 @@ CBF = dict(
     n_negatives=4,  # in-batch negatives per positive
 )
 
+# Hybrid Fusion
+HYBRID = dict(
+    # Weighted-average blend (α·CF + (1-α)·CBF)
+    alpha=0.5,
+
+    # Learned fusion MLP on top of [CF_score, CBF_score, CF_embed, CBF_embed]
+    fusion_hidden=[64, 32],
+    fusion_dropout=0.2,
+    fusion_lr=5e-4,
+    fusion_epochs=20,
+    fusion_batch=512,
+)
+
 
 # TMDB / Poster Images
 TMDB = dict(
