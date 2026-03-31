@@ -12,6 +12,7 @@ TMDB_API_KEY = os.getenv("TMDB_API_KEY")
 ROOT_DIR = Path(__file__).parent
 MODELS_DIR = ROOT_DIR / "models" / "saved"
 DATA_DIR = ROOT_DIR / "services" / "data"
+RUNS_DIR   = ROOT_DIR / "runs"
 
 # MovieLens 100K URLs
 MOVIELENS_URL = "https://files.grouplens.org/datasets/movielens/ml-100k.zip"
