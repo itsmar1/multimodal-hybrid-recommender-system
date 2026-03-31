@@ -15,7 +15,7 @@ models/saved/
 # Data (large files)
 data/*
 services/data/ml-100k/
-data/features/
+services/data/features/
 
 !data/data_loader.py
 !data/feature_store.py
