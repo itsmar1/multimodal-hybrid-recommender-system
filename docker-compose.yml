@@ -1,0 +1,15 @@
+version: "3.9"
+
+services:
+  recommender:
+    build: .
+    ports:
+      - "8501:8501"   # Streamlit UI
+      - "8000:8000"   # FastAPI (optional)
+    volumes:
+      - ./services/data:/app/services/data               # persist downloaded dataset
+      - ./models/saved:/app/models/saved  # persist trained models
+      - ./runs:/app/runs               # persist experiment logs
+    environment:
+      - TMDB_API_KEY=${TMDB_API_KEY:-}
+    command: streamlit run app/main.py --server.port=8501 --server.address=0.0.0.0
