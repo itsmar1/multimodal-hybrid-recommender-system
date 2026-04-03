@@ -1,5 +1,6 @@
 import urllib.request
 import zipfile
+from typing import Tuple
 
 import torch
 from torch.utils.data import Dataset
@@ -107,33 +108,82 @@ def load_users() -> pd.DataFrame:
 
 
 # Train / Val / Test Split
-def temporal_split(ratings: pd.DataFrame, val_ratio: float = VAL_RATIO, test_ratio: float = TEST_RATIO):
+def temporal_split(
+    ratings: pd.DataFrame,
+    n_test_per_user:  int = 2,
+    n_val_per_user:   int = 1,
+    min_ratings:      int = 5,
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
-    Split ratings by timestamp (temporal split).
+    Per-user temporal split.
 
-    Strategy:
-        - Sort all interactions by timestamp
-        - Last (test_ratio) fraction → test
-        - Next (val_ratio) fraction  → validation
-        - Remainder               → train
+    For each user, hold out their most recent n_test_per_user ratings
+    as test, the next most recent n_val_per_user as val, and everything
+    older as train.
+
+    Users with fewer than min_ratings interactions are kept only in
+    train (cold-start users cannot be meaningfully evaluated).
+
+    This guarantees:
+        - Every test/val user appears in train
+        - Evaluation reflects real deployment (model sees past, predicts future)
+        - No cold-start users contaminate the test RMSE
     """
+    ratings = ratings.sort_values(["user_idx", "timestamp"]).reset_index(drop=True)
 
-    df = ratings.sort_values("timestamp").reset_index(drop=True)
-    n = len(df)
+    train_rows, val_rows, test_rows = [], [], []
 
-    n_test = int(n * test_ratio)
-    n_val = int(n * val_ratio)
-    n_train = n - n_val - n_test
+    for user_idx, group in ratings.groupby("user_idx"):
+        group = group.sort_values("timestamp")
+        n = len(group)
 
-    train = df.iloc[:n_train].copy()
-    val = df.iloc[n_train : n_train + n_val].copy()
-    test = df.iloc[n_train + n_val:].copy()
+        if n < min_ratings:
+            # Too few ratings to split — put everything in train
+            train_rows.append(group)
+            continue
+
+        test_rows.append(group.iloc[-n_test_per_user:])
+        val_rows.append(group.iloc[-(n_test_per_user + n_val_per_user):-n_test_per_user])
+        train_rows.append(group.iloc[:-(n_test_per_user + n_val_per_user)])
+
+    train = pd.concat(train_rows).reset_index(drop=True)
+    val   = pd.concat(val_rows).reset_index(drop=True)
+    test  = pd.concat(test_rows).reset_index(drop=True)
 
     print(
-        f"[data_loader] Split → train={len(train):,} | "
+        f"[data_loader] Per-user split → train={len(train):,} | "
         f"val={len(val):,} | test={len(test):,}"
     )
     return train, val, test
+
+
+# def temporal_split(ratings: pd.DataFrame, val_ratio: float = VAL_RATIO, test_ratio: float = TEST_RATIO):
+#     """
+#     Split ratings by timestamp (temporal split).
+#
+#     Strategy:
+#         - Sort all interactions by timestamp
+#         - Last (test_ratio) fraction → test
+#         - Next (val_ratio) fraction  → validation
+#         - Remainder               → train
+#     """
+#
+#     df = ratings.sort_values("timestamp").reset_index(drop=True)
+#     n = len(df)
+#
+#     n_test = int(n * test_ratio)
+#     n_val = int(n * val_ratio)
+#     n_train = n - n_val - n_test
+#
+#     train = df.iloc[:n_train].copy()
+#     val = df.iloc[n_train : n_train + n_val].copy()
+#     test = df.iloc[n_train + n_val:].copy()
+#
+#     print(
+#         f"[data_loader] Split → train={len(train):,} | "
+#         f"val={len(val):,} | test={len(test):,}"
+#     )
+#     return train, val, test
 
 
 def save_splits(train: pd.DataFrame, val: pd.DataFrame, test: pd.DataFrame) -> None:
