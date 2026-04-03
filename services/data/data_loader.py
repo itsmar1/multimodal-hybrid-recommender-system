@@ -1,6 +1,6 @@
 import urllib.request
 import zipfile
-from typing import Tuple
+from typing import Tuple, Dict
 
 import torch
 from torch.utils.data import Dataset
@@ -110,9 +110,9 @@ def load_users() -> pd.DataFrame:
 # Train / Val / Test Split
 def temporal_split(
     ratings: pd.DataFrame,
-    n_test_per_user:  int = 2,
-    n_val_per_user:   int = 1,
-    min_ratings:      int = 5,
+    n_test_per_user:  int = 5,
+    n_val_per_user:   int = 2,
+    min_ratings:      int = 10,
 ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
     Per-user temporal split.
@@ -132,9 +132,10 @@ def temporal_split(
     ratings = ratings.sort_values(["user_idx", "timestamp"]).reset_index(drop=True)
 
     train_rows, val_rows, test_rows = [], [], []
+    n_held_out = n_test_per_user + n_val_per_user
 
     for user_idx, group in ratings.groupby("user_idx"):
-        group = group.sort_values("timestamp")
+        # group = group.sort_values("timestamp")
         n = len(group)
 
         if n < min_ratings:
@@ -143,17 +144,28 @@ def temporal_split(
             continue
 
         test_rows.append(group.iloc[-n_test_per_user:])
-        val_rows.append(group.iloc[-(n_test_per_user + n_val_per_user):-n_test_per_user])
-        train_rows.append(group.iloc[:-(n_test_per_user + n_val_per_user)])
+        val_rows.append(group.iloc[-(n_held_out):-n_test_per_user])
+        train_rows.append(group.iloc[:-n_held_out])
+        # val_rows.append(group.iloc[-(n_test_per_user + n_val_per_user):-n_test_per_user])
+        # train_rows.append(group.iloc[:-(n_test_per_user + n_val_per_user)])
 
     train = pd.concat(train_rows).reset_index(drop=True)
     val   = pd.concat(val_rows).reset_index(drop=True)
     test  = pd.concat(test_rows).reset_index(drop=True)
 
     print(
-        f"[data_loader] Per-user split → train={len(train):,} | "
-        f"val={len(val):,} | test={len(test):,}"
+        f"[data_loader] Per-user split → "
+        f"train={len(train):,} | val={len(val):,} | test={len(test):,}"
     )
+    # Sanity check: no cold-start contamination
+    train_users = set(train["user_idx"].unique())
+    test_cold = set(test["user_idx"].unique()) - train_users
+    val_cold = set(val["user_idx"].unique()) - train_users
+    if test_cold or val_cold:
+        print(f"  WARNING: {len(test_cold)} cold test users, {len(val_cold)} cold val users")
+    else:
+        print("  OK: all test/val users appear in train")
+
     return train, val, test
 
 
@@ -236,40 +248,86 @@ class RatingsDataset(Dataset):
 
 
 # Convenience: full pipeline
-def prepare_data(force_download: bool = False):
+def prepare_data(force_download: bool = False, force_resplit: bool = False) -> Dict:
     """
     One-call helper used by training scripts and notebooks.
 
-    Returns:
-        dict with keys: train, val, test, movies, users,
-                        n_users, n_items, user_enc, movie_enc,
-                        train_matrix, val_matrix, test_matrix
+    Args:
+        force_download: re-download MovieLens even if already present.
+        force_resplit:  regenerate train/val/test splits even if CSVs exist.
+                        Always pass True after changing temporal_split logic.
+
+    Note on dimensions:
+        n_users/n_items come from the FULL ratings DataFrame so that all
+        embedding matrices cover every user/item index consistently.
     """
     download_movielens(force=force_download)
     ratings, user_enc, movie_enc = load_ratings()
     movies = load_movies()
-    users  = load_users()
+    users = load_users()
 
-    train, val, test = temporal_split(ratings)
-    save_splits(train, val, test)
-
+    # Derive dimensions from full ratings — not just train — so ALS embedding
+    # matrices cover every index that may appear in val/test too.
     n_users = ratings["user_idx"].nunique()
     n_items = ratings["movie_idx"].nunique()
 
+    splits_exist = TRAIN_PATH.exists() and VAL_PATH.exists() and TEST_PATH.exists()
+    if splits_exist and not force_resplit:
+        print("[data_loader] Loading cached splits (pass force_resplit=True to regenerate)")
+        train, val, test = load_splits()
+    else:
+        train, val, test = temporal_split(ratings)
+        save_splits(train, val, test)
+
     return dict(
-        train        = train,
-        val          = val,
-        test         = test,
-        movies       = movies,
-        users        = users,
-        n_users      = n_users,
-        n_items      = n_items,
-        user_enc     = user_enc,
-        movie_enc    = movie_enc,
-        train_matrix = build_rating_matrix(train, n_users, n_items),
-        val_matrix   = build_rating_matrix(val,   n_users, n_items),
-        test_matrix  = build_rating_matrix(test,  n_users, n_items),
+        train=train,
+        val=val,
+        test=test,
+        movies=movies,
+        users=users,
+        n_users=n_users,
+        n_items=n_items,
+        user_enc=user_enc,
+        movie_enc=movie_enc,
+        train_matrix=build_rating_matrix(train, n_users, n_items),
+        val_matrix=build_rating_matrix(val, n_users, n_items),
+        test_matrix=build_rating_matrix(test, n_users, n_items),
     )
+
+# def prepare_data(force_download: bool = False):
+#     """
+#     One-call helper used by training scripts and notebooks.
+#
+#     Returns:
+#         dict with keys: train, val, test, movies, users,
+#                         n_users, n_items, user_enc, movie_enc,
+#                         train_matrix, val_matrix, test_matrix
+#     """
+#     download_movielens(force=force_download)
+#     ratings, user_enc, movie_enc = load_ratings()
+#     movies = load_movies()
+#     users  = load_users()
+#
+#     train, val, test = temporal_split(ratings)
+#     save_splits(train, val, test)
+#
+#     n_users = ratings["user_idx"].nunique()
+#     n_items = ratings["movie_idx"].nunique()
+#
+#     return dict(
+#         train        = train,
+#         val          = val,
+#         test         = test,
+#         movies       = movies,
+#         users        = users,
+#         n_users      = n_users,
+#         n_items      = n_items,
+#         user_enc     = user_enc,
+#         movie_enc    = movie_enc,
+#         train_matrix = build_rating_matrix(train, n_users, n_items),
+#         val_matrix   = build_rating_matrix(val,   n_users, n_items),
+#         test_matrix  = build_rating_matrix(test,  n_users, n_items),
+#     )
 
 
 

@@ -75,7 +75,7 @@ class SGDMatrixFactorization(nn.Module):
         i = torch.tensor([item_idx], device=device)
         score = self.forward(u, i).item()
         if clip:
-            score = float(np.clip(score, 1.0, 1.5))
+            score = float(np.clip(score, 1.0, 5.0))
         return score
 
 
@@ -175,43 +175,104 @@ class ALSMatrixFactorization:
     def fit(self, train_matrix, val_matrix=None, verbose: bool = True) -> "ALSMatrixFactorization":
         """
         Run ALS for self.n_iters iterations on the sparse rating matrix.
+        If val_matrix is provided, saves the best checkpoint by val RMSE
+        and restores it at the end (early stopping via best-model tracking).
 
         Args:
             train_matrix: scipy.sparse.csr_matrix  (n_users × n_items)
-            val_matrix:   optional sparse matrix for RMSE reporting
+            val_matrix:   optional sparse matrix for val RMSE and early stopping
         """
         import scipy.sparse as sp
 
-        # Ensure CSR for efficient row slicing
         R = train_matrix.tocsr()
-        R_T = R.T.tocsr()  # CSR of transposed → efficient item-row access
+        R_T = R.T.tocsr()
+
+        best_val_rmse = float("inf")
+        best_P = self.P.copy()
+        best_Q = self.Q.copy()
+        best_iter = 0
 
         logger.info(f"[ALS-MF] Starting ALS | factors={self.n_factors} | λ={self.reg} | iters={self.n_iters}")
 
         for it in range(1, self.n_iters + 1):
             t0 = time.time()
 
-            # ── User step: fix Q, solve for P ─────────────────────────────
             self.P = self._als_step(self.Q, R, self.reg)
-
-            # ── Item step: fix P, solve for Q ─────────────────────────────
             self.Q = self._als_step(self.P, R_T, self.reg)
 
             elapsed = time.time() - t0
 
+            train_rmse = self._rmse(R)
+            val_str = ""
+
+            if val_matrix is not None:
+                val_rmse = self._rmse(val_matrix.tocsr())
+                val_str = f" | val_rmse={val_rmse:.4f}"
+
+                # Track best checkpoint by val RMSE
+                if val_rmse < best_val_rmse:
+                    best_val_rmse = val_rmse
+                    best_P = self.P.copy()
+                    best_Q = self.Q.copy()
+                    best_iter = it
+
             if verbose:
-                train_rmse = self._rmse(R)
-                val_str = ""
-                if val_matrix is not None:
-                    val_rmse = self._rmse(val_matrix.tocsr())
-                    val_str = f" | val_rmse={val_rmse:.4f}"
                 logger.info(
                     f"[ALS-MF] iter={it:02d}/{self.n_iters} | "
                     f"train_rmse={train_rmse:.4f}{val_str} | "
                     f"elapsed={elapsed:.1f}s"
                 )
 
+        # Restore best weights when val_matrix was provided
+        if val_matrix is not None and best_iter > 0:
+            self.P = best_P
+            self.Q = best_Q
+            logger.info(f"[ALS-MF] Restored best checkpoint from iter {best_iter} | val_rmse={best_val_rmse:.4f}")
+
         return self
+
+
+    # def fit(self, train_matrix, val_matrix=None, verbose: bool = True) -> "ALSMatrixFactorization":
+    #     """
+    #     Run ALS for self.n_iters iterations on the sparse rating matrix.
+    #
+    #     Args:
+    #         train_matrix: scipy.sparse.csr_matrix  (n_users × n_items)
+    #         val_matrix:   optional sparse matrix for RMSE reporting
+    #     """
+    #     import scipy.sparse as sp
+    #
+    #     # Ensure CSR for efficient row slicing
+    #     R = train_matrix.tocsr()
+    #     R_T = R.T.tocsr()  # CSR of transposed → efficient item-row access
+    #
+    #     logger.info(f"[ALS-MF] Starting ALS | factors={self.n_factors} | λ={self.reg} | iters={self.n_iters}")
+    #
+    #     for it in range(1, self.n_iters + 1):
+    #         t0 = time.time()
+    #
+    #         # ── User step: fix Q, solve for P ─────────────────────────────
+    #         self.P = self._als_step(self.Q, R, self.reg)
+    #
+    #         # ── Item step: fix P, solve for Q ─────────────────────────────
+    #         self.Q = self._als_step(self.P, R_T, self.reg)
+    #
+    #         elapsed = time.time() - t0
+    #
+    #         if verbose:
+    #             train_rmse = self._rmse(R)
+    #             val_str = ""
+    #             if val_matrix is not None:
+    #                 val_rmse = self._rmse(val_matrix.tocsr())
+    #                 val_str = f" | val_rmse={val_rmse:.4f}"
+    #             logger.info(
+    #                 f"[ALS-MF] iter={it:02d}/{self.n_iters} | "
+    #                 f"train_rmse={train_rmse:.4f}{val_str} | "
+    #                 f"elapsed={elapsed:.1f}s"
+    #             )
+    #
+    #     return self
+    #
 
     def _rmse(self, rating_matrix) -> float:
         """Compute RMSE only on observed ratings (non-zero entries)."""

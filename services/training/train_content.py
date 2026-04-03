@@ -101,13 +101,14 @@ class TwoTowerDataset(Dataset):
 # ══════════════════════════════════════════════════════════════════════════════
 
 def evaluate_cbf(
-    model:          TwoTowerModel,
-    feature_store:  FeatureStore,
-    test_df,
-    n_movies:       int,
-    k_values:       List[int],
-    device:         torch.device,
-    batch_size:     int = 512,
+        model: TwoTowerModel,
+        feature_store: FeatureStore,
+        test_df,
+        n_movies: int,
+        k_values: List[int],
+        device: torch.device,
+        train_df=None,
+        batch_size: int = 512,
 ) -> Dict[str, float]:
     """
     Evaluate Two-Tower model on ranking metrics.
@@ -115,22 +116,33 @@ def evaluate_cbf(
     Steps:
         1. Pre-encode all movies → (n_movies, D) matrix on CPU
         2. For each test user, encode user → score all movies → recommend top-K
+           (excluding movies already rated in training)
         3. Compare against ground truth (test_df)
     """
     model.eval()
 
     # Step 1: encode all movies
     logger.info("[Eval] Pre-encoding all movies …")
-    all_movie_embs = feature_store._fused_emb  # already on CPU, (n_movies, 512)
+    all_movie_embs = feature_store._fused_emb
     if all_movie_embs is None:
         feature_store._load_if_needed()
         all_movie_embs = feature_store._fused_emb
 
     movie_vecs = model.encode_all_movies(all_movie_embs.to(device), batch_size=batch_size)
-    movie_vecs = movie_vecs.cpu()   # (n_movies, D)
+    movie_vecs = movie_vecs.cpu()  # (n_movies, D)
 
     # Step 2: build recommend function
-    test_user_items = build_test_user_items(test_df, min_rating=4.0)
+    test_user_items = build_test_user_items(test_df, min_rating=3.5)
+    logger.info(f"[Eval] Evaluating {len(test_user_items)} users with ≥1 relevant item")
+
+    # Build seen-items lookup from training data (exclude from recommendations)
+    seen_items_map = {}
+    if train_df is not None:
+        seen_items_map = (
+            train_df.groupby("user_idx")["movie_idx"]
+            .apply(set)
+            .to_dict()
+        )
 
     # Pre-encode all test users (batched for speed)
     test_user_ids = list(test_user_items.keys())
@@ -138,7 +150,7 @@ def evaluate_cbf(
 
     with torch.no_grad():
         for i in range(0, len(test_user_ids), batch_size):
-            batch_uids = test_user_ids[i : i + batch_size]
+            batch_uids = test_user_ids[i: i + batch_size]
             u = torch.tensor(batch_uids, dtype=torch.long, device=device)
             f = feature_store.get_user_features_batch(u.cpu()).to(device)
             vecs = model.user_tower(u, f).cpu()  # (B, D)
@@ -150,18 +162,87 @@ def evaluate_cbf(
         if user_vec is None:
             return []
         scores = (movie_vecs @ user_vec).numpy()
-        top_k  = int(max(k_values))
-        top    = np.argpartition(scores, -top_k)[-top_k:]
+
+        # Mask out already-seen training items
+        seen = seen_items_map.get(user_idx, set())
+        if seen:
+            scores[list(seen)] = -np.inf
+
+        top_k = int(max(k_values))
+        top = np.argpartition(scores, -top_k)[-top_k:]
         return list(top[np.argsort(scores[top])[::-1]])
 
     # Step 3: evaluate
     metrics = evaluate_ranking(
-        recommend_fn    = recommend_fn,
-        test_user_items = test_user_items,
-        k_values        = k_values,
-        verbose         = True,
+        recommend_fn=recommend_fn,
+        test_user_items=test_user_items,
+        k_values=k_values,
+        verbose=True,
     )
     return metrics
+
+# def evaluate_cbf(
+#     model:          TwoTowerModel,
+#     feature_store:  FeatureStore,
+#     test_df,
+#     n_movies:       int,
+#     k_values:       List[int],
+#     device:         torch.device,
+#     batch_size:     int = 512,
+# ) -> Dict[str, float]:
+#     """
+#     Evaluate Two-Tower model on ranking metrics.
+#
+#     Steps:
+#         1. Pre-encode all movies → (n_movies, D) matrix on CPU
+#         2. For each test user, encode user → score all movies → recommend top-K
+#         3. Compare against ground truth (test_df)
+#     """
+#     model.eval()
+#
+#     # Step 1: encode all movies
+#     logger.info("[Eval] Pre-encoding all movies …")
+#     all_movie_embs = feature_store._fused_emb  # already on CPU, (n_movies, 512)
+#     if all_movie_embs is None:
+#         feature_store._load_if_needed()
+#         all_movie_embs = feature_store._fused_emb
+#
+#     movie_vecs = model.encode_all_movies(all_movie_embs.to(device), batch_size=batch_size)
+#     movie_vecs = movie_vecs.cpu()   # (n_movies, D)
+#
+#     # Step 2: build recommend function
+#     test_user_items = build_test_user_items(test_df, min_rating=4.0)
+#
+#     # Pre-encode all test users (batched for speed)
+#     test_user_ids = list(test_user_items.keys())
+#     user_vecs_map = {}
+#
+#     with torch.no_grad():
+#         for i in range(0, len(test_user_ids), batch_size):
+#             batch_uids = test_user_ids[i : i + batch_size]
+#             u = torch.tensor(batch_uids, dtype=torch.long, device=device)
+#             f = feature_store.get_user_features_batch(u.cpu()).to(device)
+#             vecs = model.user_tower(u, f).cpu()  # (B, D)
+#             for uid, vec in zip(batch_uids, vecs):
+#                 user_vecs_map[uid] = vec
+#
+#     def recommend_fn(user_idx: int) -> List[int]:
+#         user_vec = user_vecs_map.get(user_idx)
+#         if user_vec is None:
+#             return []
+#         scores = (movie_vecs @ user_vec).numpy()
+#         top_k  = int(max(k_values))
+#         top    = np.argpartition(scores, -top_k)[-top_k:]
+#         return list(top[np.argsort(scores[top])[::-1]])
+#
+#     # Step 3: evaluate
+#     metrics = evaluate_ranking(
+#         recommend_fn    = recommend_fn,
+#         test_user_items = test_user_items,
+#         k_values        = k_values,
+#         verbose         = True,
+#     )
+#     return metrics
 
 
 # ══════════════════════════════════════════════════════════════════════════════

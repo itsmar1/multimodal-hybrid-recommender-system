@@ -173,7 +173,7 @@ def _print_metrics(results: Dict[str, float], k_values: List[int]) -> None:
 
 def build_test_user_items(
     test_df,
-    min_rating: float = 4.0,
+    min_rating: float = 3.5,
 ) -> Dict[int, set]:
     """
     Build a dict of {user_idx: set(item_idx)} from the test DataFrame.
@@ -199,7 +199,7 @@ def full_evaluation(
     recommend_fn:    Callable[[int], List[int]],
     test_df,
     k_values:        List[int] = [5, 10, 20],
-    relevance_threshold: float = 4.0,
+    relevance_threshold: float = 3.5,
 ) -> Dict[str, float]:
     """
     Run both point-wise and ranking evaluations.

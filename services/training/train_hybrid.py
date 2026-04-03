@@ -361,7 +361,7 @@ def evaluate_all_modes(
     cbf_movie_vecs_t = cbf_model.encode_all_movies(fused_emb.to(device)).cpu()
     cbf_movie_vecs   = cbf_movie_vecs_t.numpy()   # (n_movies, cbf_dim)
 
-    test_user_items = build_test_user_items(test_df, min_rating=4.0)
+    test_user_items = build_test_user_items(test_df, min_rating=3.5)
 
     results = {}
 
@@ -612,9 +612,7 @@ def main():
         json.dump(results, f, indent=2)
 
     logger.info(f"[Main] Results saved → {RUNS_DIR / 'final_comparison.json'}")
-    logger.info("=" * 60)
-    logger.info("  Phase 3 complete. Run Phase 4 to build the Streamlit app.")
-    logger.info("=" * 60)
+
 
 
 if __name__ == "__main__":

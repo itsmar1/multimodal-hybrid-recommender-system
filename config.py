@@ -37,7 +37,7 @@ RANDOM_SEED = 42
 # Collaborative Filtering (Matrix Factorization)
 CF = dict(
     # Latent factor dimensionality — shared by both SGD and ALS solvers
-    n_factors = 50,
+    n_factors = 10,
 
     # SGD solver
     sgd_lr           = 0.005,      # learning rate
@@ -46,8 +46,8 @@ CF = dict(
     sgd_batch_size   = 1024,
 
     # ALS solver
-    als_reg          = 0.1,        # L2 regularisation λ  (higher → stronger)
-    als_iterations   = 20,         # alternating least-squares sweeps
+    als_reg          = 0.05,        # L2 regularisation λ  (higher → stronger)
+    als_iterations   = 30,         # alternating least-squares sweeps
 
     # Shared
     init_std         = 0.01,       # std-dev for random initialisation
@@ -72,10 +72,11 @@ CBF = dict(
     output_dim=64,
 
     # Training
-    lr=1e-3,
+    # lr=1e-3,
+    lr=5e-4,
     weight_decay=1e-4,
-    epochs=30,
-    batch_size=256,
+    epochs=40,
+    batch_size=128,
     temperature=0.07,  # InfoNCE / contrastive temperature
 
     # Negative sampling
