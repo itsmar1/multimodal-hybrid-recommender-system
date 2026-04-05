@@ -184,6 +184,9 @@ uvicorn app.api:app --reload --port 8000
 | GET | `/user/{user_idx}` | User profile + top genres |
 | GET | `/health` | Readiness check |
 
+## Live Demo
+[Check out the deployed app here](https://itsmar1-multimodal-hybrid-movie-recommender.hf.space)
+
 ---
 
 ## Key Design Decisions
