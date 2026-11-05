@@ -12,6 +12,8 @@ env/
 # Trained models
 models/saved/
 
+notebooks/
+
 # Data (large files)
 data/*
 services/data/ml-100k/
